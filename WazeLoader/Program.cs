@@ -1,15 +1,12 @@
-// lang: C#, file: Program.cs, target: Windows 11, .NET 6+
-// Waze Loader — LoadLibraryA injection (VirtualAllocEx + WriteProcessMemory + CreateRemoteThread)
-// targets: javaw, craftrise-x64, sonoyuncuclient
+// lang: C#, file: Program.cs, target: Windows 11, .NET 8
+// Waze Loader — LoadLibraryA injection
 
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Net;
-using System.Runtime.InteropServices;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Principal;
-using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
 
@@ -23,10 +20,12 @@ namespace Waze
         private const string DLL_DIR_NAME   = "waze";
         private const string DLL_FILE_NAME  = "waze.dll";
 
-        private static string _hash              = string.Empty;
-        private static string _loaderVersion     = string.Empty;
-        private static string _announcementText  = string.Empty;
-        private static bool   _showAnnouncement  = false;
+        private static string _hash             = string.Empty;
+        private static string _loaderVersion    = string.Empty;
+        private static string _announcementText = string.Empty;
+        private static bool   _showAnnouncement = false;
+
+        private static readonly HttpClient _http = new();
 
         // ── entry ──────────────────────────────────────────────────────────
         private static void Main()
@@ -78,15 +77,14 @@ namespace Waze
             Console.ForegroundColor = ConsoleColor.White;
         }
 
-        // ── start: veri çek, hash kontrol, inject ─────────────────────────
+        // ── start ──────────────────────────────────────────────────────────
         private static void Start()
         {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             try
             {
                 Log("Veriler kontrol ediliyor.", LogLevel.Info);
 
-                string raw = new WebClient().DownloadString(DATA_URL);
+                string raw = _http.GetStringAsync(DATA_URL).GetAwaiter().GetResult();
                 foreach (string entry in raw.Split(';'))
                 {
                     string[] kv = entry.Split(':');
@@ -122,11 +120,15 @@ namespace Waze
             }
         }
 
-        // ── inject pipeline ────────────────────────────────────────────────
+        // ── inject ─────────────────────────────────────────────────────────
         private static void Inject()
         {
-            Process target = FindTarget();
-            if (target == null) { Log("Oyun tespit edilemedi. (javaw / craftrise-x64 / sonoyuncuclient)", LogLevel.Error); return; }
+            Process? target = FindTarget();
+            if (target == null)
+            {
+                Log("Oyun bulunamadı. (javaw / craftrise-x64 / sonoyuncuclient)", LogLevel.Error);
+                return;
+            }
 
             IntPtr kernel32 = GetKernel32Base();
             if (kernel32 == IntPtr.Zero) { Log("kernel32.dll bulunamadı.", LogLevel.Error); return; }
@@ -144,7 +146,7 @@ namespace Waze
         }
 
         // ── helpers ────────────────────────────────────────────────────────
-        private static Process FindTarget()
+        private static Process? FindTarget()
         {
             foreach (Process p in Process.GetProcesses())
                 if (p.ProcessName is "javaw" or "craftrise-x64" or "sonoyuncuclient")
@@ -162,7 +164,9 @@ namespace Waze
 
         private static string GetDllPath()
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), DLL_DIR_NAME);
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                DLL_DIR_NAME);
             Directory.CreateDirectory(dir);
             return Path.Combine(dir, DLL_FILE_NAME);
         }
@@ -179,14 +183,8 @@ namespace Waze
 
         private static void UpdateDll(string path)
         {
-            WebRequest req = WebRequest.Create(DLL_URL);
-            req.Method = "HEAD";
-            using (WebResponse res = req.GetResponse())
-            {
-                double mb = res.ContentLength / 1_048_576.0;
-                Log($"Waze indiriliyor ({mb:F2} MB).", LogLevel.Info);
-            }
-            byte[] data = new WebClient().DownloadData(DLL_URL);
+            byte[] data = _http.GetByteArrayAsync(DLL_URL).GetAwaiter().GetResult();
+            Log($"Waze indiriliyor ({data.Length / 1_048_576.0:F2} MB).", LogLevel.Info);
             if (File.Exists(path)) File.Delete(path);
             File.WriteAllBytes(path, data);
         }
