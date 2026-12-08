@@ -7,7 +7,7 @@
     <AssemblyName>WazeLoader</AssemblyName>
     <RootNamespace>Waze</RootNamespace>
     <Optimize>true</Optimize>
-    <!-- tek exe, runtime embedded -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
