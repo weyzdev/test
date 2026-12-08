@@ -9,6 +9,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
 
@@ -34,11 +35,13 @@ namespace Waze
             SetConsoleColors();
             PrintBanner();
 
-            // admin check
-            WindowsIdentity id = WindowsIdentity.GetCurrent();
-            if (id.Owner == id.User)
+            // admin check: WindowsPrincipal ile gerçek admin kontrolü
+            bool isAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent())
+                .IsInRole(WindowsBuiltInRole.Administrator);
+
+            if (!isAdmin)
             {
-                Log("Uygulamayı yönetici olarak başlatın.", LogLevel.Error);
+                Log("Uygulamayı yönetici olarak başlatın. (Sağ tık → Yönetici olarak çalıştır)", LogLevel.Error);
                 Console.ReadKey();
                 return;
             }
