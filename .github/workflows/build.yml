@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # ── 1. C++ DLL (Windows MSVC x64) ─────────────────────────────────────────
+  # ── 1. C++ DLL (Windows, MSVC toolchain + Ninja) ──────────────────────────
   build-dll:
     name: Build WazeDll
     runs-on: windows-latest
@@ -14,23 +14,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure CMake
-        run: |
-          cd WazeDll
-          cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-      - name: Build Release
+      - name: Configure CMake (Ninja)
         run: |
           cd WazeDll
-          cmake --build build --config Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: |
+          cd WazeDll
+          cmake --build build
 
       - name: Upload DLL artifact
         uses: actions/upload-artifact@v4
         with:
           name: waze-dll
-          path: WazeDll/build/Release/waze.dll
+          path: WazeDll/build/waze.dll
 
-  # ── 2. C# Loader (.NET 6, win-x64 single exe) ─────────────────────────────
+  # ── 2. C# Loader ───────────────────────────────────────────────────────────
   build-loader:
     name: Build WazeLoader
     runs-on: windows-latest
@@ -54,7 +59,7 @@ jobs:
           name: waze-loader
           path: out/loader/WazeLoader.exe
 
-  # ── 3. SHA1 hesapla → data dosyasını güncelle → Bin'e koy → push ──────────
+  # ── 3. SHA1 → data güncelle → Bin commit → Release ────────────────────────
   update-and-release:
     name: Update data + Release
     runs-on: windows-latest
@@ -80,7 +85,7 @@ jobs:
           name: waze-loader
           path: Bin
 
-      - name: Compute SHA1 of DLL (PowerShell)
+      - name: Compute SHA1
         id: sha
         shell: pwsh
         run: |
@@ -94,15 +99,14 @@ jobs:
           $sha = "${{ steps.sha.outputs.dll_sha1 }}"
           $content = "LOADERVERSION:1.0;HASH:$sha;SHOWANNOUNCEMENT:false;ANNOUNCEMENTTEXT:"
           Set-Content -Path data -Value $content -NoNewline
-          echo "data dosyası güncellendi: $content"
 
-      - name: Commit Bin + data
+      - name: Commit + Push
         shell: pwsh
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Bin/ data
-          git diff --staged --quiet || git commit -m "ci: build artifacts + update hash [${{ steps.sha.outputs.dll_sha1 }}]"
+          git diff --staged --quiet || git commit -m "ci: artifacts + hash [${{ steps.sha.outputs.dll_sha1 }}]"
           git push
 
       - name: Create Release
