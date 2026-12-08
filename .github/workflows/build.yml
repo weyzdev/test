@@ -1,0 +1,117 @@
+name: Waze Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  # ── 1. C++ DLL (Windows MSVC x64) ─────────────────────────────────────────
+  build-dll:
+    name: Build WazeDll
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: |
+          cd WazeDll
+          cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build Release
+        run: |
+          cd WazeDll
+          cmake --build build --config Release
+
+      - name: Upload DLL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waze-dll
+          path: WazeDll/build/Release/waze.dll
+
+  # ── 2. C# Loader (.NET 6, win-x64 single exe) ─────────────────────────────
+  build-loader:
+    name: Build WazeLoader
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: Publish
+        run: |
+          cd WazeLoader
+          dotnet publish -c Release -r win-x64 --self-contained false -o ../out/loader
+
+      - name: Upload Loader artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waze-loader
+          path: out/loader/WazeLoader.exe
+
+  # ── 3. SHA1 hesapla → data dosyasını güncelle → Bin'e koy → push ──────────
+  update-and-release:
+    name: Update data + Release
+    runs-on: windows-latest
+    needs: [ build-dll, build-loader ]
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: waze-dll
+          path: Bin
+
+      - name: Download Loader
+        uses: actions/download-artifact@v4
+        with:
+          name: waze-loader
+          path: Bin
+
+      - name: Compute SHA1 of DLL (PowerShell)
+        id: sha
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash Bin\waze.dll -Algorithm SHA1).Hash
+          echo "DLL SHA1: $hash"
+          echo "dll_sha1=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Update data file
+        shell: pwsh
+        run: |
+          $sha = "${{ steps.sha.outputs.dll_sha1 }}"
+          $content = "LOADERVERSION:1.0;HASH:$sha;SHOWANNOUNCEMENT:false;ANNOUNCEMENTTEXT:"
+          Set-Content -Path data -Value $content -NoNewline
+          echo "data dosyası güncellendi: $content"
+
+      - name: Commit Bin + data
+        shell: pwsh
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Bin/ data
+          git diff --staged --quiet || git commit -m "ci: build artifacts + update hash [${{ steps.sha.outputs.dll_sha1 }}]"
+          git push
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Waze Build #${{ github.run_number }}"
+          files: |
+            Bin/waze.dll
+            Bin/WazeLoader.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
