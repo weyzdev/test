@@ -1,0 +1,25 @@
+name: Build Waze.Loader
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup MSBuild
+      uses: microsoft/setup-msbuild@v2
+
+    - name: Build Release
+      run: msbuild "Waze.Loader/Waze.Loader.csproj" /p:Configuration=Release /p:Platform=x64
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: Waze.Loader
+        path: Waze.Loader/bin/Release/Waze.Loader.exe
