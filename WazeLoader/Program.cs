@@ -31,23 +31,35 @@ namespace Waze
         // ── entry ──────────────────────────────────────────────────────────
         private static void Main()
         {
-            Console.Title = "waze-loader";
-            SetConsoleColors();
-            PrintBanner();
-
-            // admin check: WindowsPrincipal ile gerçek admin kontrolü
-            bool isAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent())
-                .IsInRole(WindowsBuiltInRole.Administrator);
-
-            if (!isAdmin)
+            try
             {
-                Log("Uygulamayı yönetici olarak başlatın. (Sağ tık → Yönetici olarak çalıştır)", LogLevel.Error);
-                Console.ReadKey();
-                return;
-            }
+                Console.Title = "waze-loader";
+                SetConsoleColors();
+                PrintBanner();
 
-            Start();
-            Console.ReadKey();
+                bool isAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent())
+                    .IsInRole(WindowsBuiltInRole.Administrator);
+
+                if (!isAdmin)
+                {
+                    Log("Yönetici olarak başlatın. (Sağ tık → Yönetici olarak çalıştır)", LogLevel.Error);
+                }
+                else
+                {
+                    Start();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("[FATAL] " + ex.ToString());
+            }
+            finally
+            {
+                Console.ForegroundColor = ConsoleColor.White;
+                Console.WriteLine("\nÇıkmak için bir tuşa bas...");
+                Console.ReadKey();
+            }
         }
 
         // ── banner ─────────────────────────────────────────────────────────
